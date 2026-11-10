@@ -57,7 +57,7 @@ export default function ActionsPanel({ characterId }: Props) {
         >
           {comp.weapons.length === 0 ? (
             <p className="text-xs text-gray-500 italic">
-              No weapons equipped. Equip a weapon on the Inventory tab.
+              No attacks available.
             </p>
           ) : (
             <div className="space-y-1">
@@ -213,7 +213,9 @@ function WeaponRow({ weapon }: { weapon: WeaponAction }) {
   const [expanded, setExpanded] = useState(false);
 
   // Extract just the dice from the damage string ("1d8 + 3 slashing" → "1d8+3")
-  const damageFormula = weapon.damage.replace(/[^0-9d+\-]/gi, '');
+  const damageFormula = (
+    weapon.damage.match(/^\d+d\d+(?:\s*[+\-\u2212]\s*\d+)?|^\d+/)?.[0] ?? ''
+  ).replace(/\u2212/g, '-').replace(/\s/g, '');
 
   return (
     <div className="border-l-2 border-ember pl-2 py-0.5">

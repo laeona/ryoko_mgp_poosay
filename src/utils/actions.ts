@@ -112,6 +112,55 @@ export function compileActions(character: Character): ActionsCompilation {
     });
   }
 
+  /* ---------- Unarmed Strike (everyone can make one) ---------- */
+  {
+    const monkLevel = character.classes
+      .filter((c) => c.className === 'Monk')
+      .reduce((n, c) => n + c.level, 0);
+    const isBender = character.classes.some((c) => c.className === 'Bender');
+    const race = getRace(character.race.name);
+    const sub = character.race.subrace
+      ? race?.subraces?.find((s) => s.name === character.race.subrace)
+      : undefined;
+    const traitNames = [...(race?.traits ?? []), ...(sub?.traits ?? [])].map((t) => t.name);
+
+    const strMod = getModifier(scores.strength);
+    const dexMod = getModifier(scores.dexterity);
+    const abilMod = monkLevel > 0 ? Math.max(strMod, dexMod) : strMod;
+
+    let sides = 0;
+    let type = 'bludgeoning';
+    const consider = (d: number, t?: string) => {
+      if (d > sides) {
+        sides = d;
+        if (t) type = t;
+      }
+    };
+    if (monkLevel > 0) {
+      consider(monkLevel >= 17 ? 10 : monkLevel >= 11 ? 8 : monkLevel >= 5 ? 6 : 4);
+    }
+    if (isBender) consider(6);
+    if (traitNames.includes('Claws') || traitNames.includes('Crunching Maw')) {
+      consider(6, 'piercing');
+    }
+    if (traitNames.includes('Slashing Claws')) consider(6, 'slashing');
+
+    const props = [monkLevel > 0 ? 'Martial Arts' : 'Unarmed', 'Melee'];
+    let damage: string;
+    if (sides > 0) {
+      const modText = abilMod >= 0 ? `+ ${abilMod}` : `- ${Math.abs(abilMod)}`;
+      damage = `1d${sides} ${modText} ${type}`;
+    } else {
+      damage = `${Math.max(1, 1 + abilMod)} ${type}`;
+    }
+    weapons.push({
+      name: 'Unarmed Strike',
+      attackBonus: abilMod + prof,
+      damage,
+      properties: props,
+    });
+  }
+
   /* ---------- Spell Attacks ---------- */
   const spellAttacks: SpellAction[] = [];
   const knownSpells = [

@@ -248,6 +248,10 @@ function OverviewTab({ characterId }: { characterId: string }) {
   const brittleShell = (character.resources ?? []).find((r) => r.name === 'Brittle Shell');
   const brittleBonus = brittleShell && brittleShell.used < brittleShell.max ? 2 : 0;
   const naturalAC = 12 + conMod + brittleBonus;
+  const scoresForAC = getTotalAbilityScores(character);
+  const isMonk = character.classes.some((c) => c.className === 'Monk');
+  const monkAC =
+    10 + getModifier(scoresForAC.dexterity) + getModifier(scoresForAC.wisdom);
   const raceSpeedNote = getRaceSpeedNote(character);
 
   return (
@@ -382,6 +386,24 @@ function OverviewTab({ characterId }: { characterId: string }) {
               }
               className="w-full border border-gray-300 rounded px-2 py-1"
             />
+            {isMonk && (
+              <div className="text-xs text-jade font-semibold mt-0.5">
+                Unarmored Defense: 10 + Dex + Wis = {monkAC}{' '}
+                {character.combat.armorClass !== monkAC && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCharacter(character.id, {
+                        combat: { ...character.combat, armorClass: monkAC },
+                      })
+                    }
+                    className="underline hover:text-green-800"
+                  >
+                    Use
+                  </button>
+                )}
+              </div>
+            )}
             {naturalArmourTrait && (
               <div className="text-xs text-jade font-semibold mt-0.5">
                 {naturalArmourTrait}: 12 + Con{brittleBonus ? ' + 2 shell' : ''} = {naturalAC}{' '}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useCharacterStore } from '../../../store/characterStore';
 import { SPELLS } from '../../../data/spells';
 import { computeSpellSlots } from '../../../data/spellSlots';
+import { getGrantedSpells } from '../../../data/subclassSpells';
 import { getClass } from '../../../data/classes';
 import {
   formatModifier,
@@ -79,8 +80,9 @@ export default function SpellsTab({ characterId }: Props) {
     ? isPreparedCaster(casterClass.className)
     : false;
 
-  const cantripCount = sc.cantripsKnown.length;
-  const spellCount = sc.spellsKnown.length;
+  const grantedSpells = getGrantedSpells(character);
+  const cantripCount = sc.cantripsKnown.filter((n) => !grantedSpells.includes(n)).length;
+  const spellCount = sc.spellsKnown.filter((n) => !grantedSpells.includes(n)).length;
   const atCantripMax = cantripCount >= cantripLimit;
   const atSpellMax = spellCount >= spellLimit;
 
@@ -120,10 +122,13 @@ export default function SpellsTab({ characterId }: Props) {
   // Available spells (filtered to classes the character has)
   const availableSpells = useMemo(() => {
     const classNames = character.classes.map((c) => c.className);
-    return SPELLS.filter((sp) =>
-      sp.classes.some((cl) => classNames.includes(cl))
+    const granted = getGrantedSpells(character);
+    return SPELLS.filter(
+      (sp) =>
+        sp.classes.some((cl) => classNames.includes(cl)) ||
+        granted.includes(sp.name)
     );
-  }, [character.classes]);
+  }, [character]);
 
   // Filter list
   const filtered = availableSpells.filter((sp) => {
@@ -140,6 +145,7 @@ export default function SpellsTab({ characterId }: Props) {
   });
 
     const toggleSpell = (spell: DnDSpell) => {
+    if (grantedSpells.includes(spell.name)) return;
     const isCantrip = spell.level === 0;
     const list = isCantrip ? sc.cantripsKnown : sc.spellsKnown;
     const has = list.includes(spell.name);
@@ -172,9 +178,10 @@ export default function SpellsTab({ characterId }: Props) {
   };
 
   const isKnown = (spell: DnDSpell) =>
-    spell.level === 0
+    grantedSpells.includes(spell.name) ||
+    (spell.level === 0
       ? sc.cantripsKnown.includes(spell.name)
-      : sc.spellsKnown.includes(spell.name);
+      : sc.spellsKnown.includes(spell.name));
 
   // Slot UI helper: highest slot level available (for full/half casters)
   const maxSlotLevel = slots.findLastIndex((s) => s > 0) + 1;
@@ -299,6 +306,7 @@ export default function SpellsTab({ characterId }: Props) {
               key={sp.name}
               spell={sp}
               known={isKnown(sp)}
+              granted={grantedSpells.includes(sp.name)}
               disabled={sp.level === 0 ? atCantripMax : atSpellMax}
               onToggle={() => toggleSpell(sp)}
             />
@@ -404,11 +412,13 @@ function FilterChip({
 function SpellCard({
   spell,
   known,
+  granted,
   disabled,
   onToggle,
 }: {
   spell: DnDSpell;
   known: boolean;
+  granted: boolean;
   disabled: boolean;
   onToggle: () => void;
 }) {
@@ -431,6 +441,11 @@ function SpellCard({
               {spell.ritual && ' · Ritual'}
             </p>
           </div>
+          {granted ? (
+            <span className="px-2 py-1 text-xs rounded font-semibold whitespace-nowrap bg-gold/20 text-ink">
+              Granted
+            </span>
+          ) : (
           <button
             onClick={onToggle}
             disabled={!known && disabled}
@@ -449,6 +464,7 @@ function SpellCard({
           >
             {known ? 'Remove' : 'Add'}
           </button>
+          )}
         </div>
         <div className="text-xs text-gray-600 space-y-0.5">
           <div>

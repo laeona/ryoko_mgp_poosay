@@ -2,6 +2,7 @@ import type { Character, AbilityScoreKey } from '../types/character';
 import { getClass } from '../data/classes';
 import { getRace } from '../data/races';
 import { getSpell } from '../data/spells';
+import { getGrantedSpells } from '../data/subclassSpells';
 import {
   getModifier,
   getProficiencyBonus,
@@ -166,7 +167,8 @@ export function compileActions(character: Character): ActionsCompilation {
   const knownSpells = [
     ...(character.spellcasting?.cantripsKnown ?? []),
     ...(character.spellcasting?.spellsKnown ?? []),
-  ];
+    ...getGrantedSpells(character),
+  ].filter((n, i, a) => a.indexOf(n) === i);
 
   for (const name of knownSpells) {
     const spell = getSpell(name);

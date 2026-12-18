@@ -21,6 +21,8 @@ export default function MapsPage() {
   const iconFileRef = useRef<HTMLInputElement>(null);
   const [npcIconId, setNpcIconId] = useState('');
   const [npcCount, setNpcCount] = useState(1);
+  const [full, setFull] = useState(false);
+  const stageRef = useRef<HTMLElement>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,6 +56,31 @@ export default function MapsPage() {
       if (url) URL.revokeObjectURL(url);
     };
   }, [mapId]);
+
+  // Full screen: use the browser's fullscreen mode, with a page-filling fallback.
+  const toggleFull = () => {
+    if (!full) {
+      setFull(true);
+      stageRef.current?.requestFullscreen?.().catch(() => undefined);
+    } else {
+      setFull(false);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    }
+  };
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFull(false);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, []);
 
   // Delete key removes the selected token
   useEffect(() => {
@@ -494,7 +521,10 @@ export default function MapsPage() {
             )}
           </aside>
 
-          <section className="bg-white rounded-lg shadow p-3 space-y-2">
+          <section
+            ref={stageRef}
+            className={`bg-white rounded-lg shadow p-3 space-y-2 ${full ? 'fixed inset-0 z-50 rounded-none flex flex-col' : ''}`}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded overflow-hidden border border-gray-300 text-sm">
                 {(
@@ -532,8 +562,15 @@ export default function MapsPage() {
                   Clear tokens
                 </button>
               )}
+              <button
+                type="button"
+                onClick={toggleFull}
+                className={`${activeMap.tokens.length > 0 ? '' : 'ml-auto '}text-xs px-2 py-1 rounded bg-ink text-white hover:bg-gray-700`}
+              >
+                {full ? 'Exit full screen' : '⛶ Full screen'}
+              </button>
             </div>
-            <div className="h-[70vh] min-h-[320px] rounded overflow-hidden border border-gray-300">
+            <div className={`${full ? 'flex-1 min-h-0' : 'h-[70vh] min-h-[320px]'} rounded overflow-hidden border border-gray-300`}>
               <MapCanvas
                 map={activeMap}
                 imageUrl={imageUrl}

@@ -8,6 +8,7 @@ interface Props {
   imageUrl: string | null;
   /** Portrait data URLs by character id */
   portraits: Record<string, string | undefined>;
+  icons: Record<string, string | undefined>;
   selectedId: string | null;
   tool: MapTool;
   onSelect: (id: string | null) => void;
@@ -22,7 +23,7 @@ interface View {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-export default function MapCanvas({ map, imageUrl, portraits, selectedId, tool, onSelect, onMoveToken }: Props) {
+export default function MapCanvas({ map, imageUrl, portraits, icons, selectedId, tool, onSelect, onMoveToken }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const viewRef = useRef(view);
@@ -218,7 +219,9 @@ export default function MapCanvas({ map, imageUrl, portraits, selectedId, tool, 
           const x = drag?.id === t.id ? drag.x : t.x;
           const y = drag?.id === t.id ? drag.y : t.y;
           const px = t.size * g;
-          const portrait = t.characterId ? portraits[t.characterId] : undefined;
+          const portrait =
+            (t.characterId ? portraits[t.characterId] : undefined) ??
+            (t.iconId ? icons[t.iconId] : undefined);
           const selected = selectedId === t.id;
           return (
             <div

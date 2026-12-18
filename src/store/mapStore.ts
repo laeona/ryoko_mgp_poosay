@@ -6,12 +6,21 @@ export interface MapToken {
   label: string;
   /** Set for player-character tokens; the portrait comes from the character. */
   characterId?: string;
+  /** Picture from the icon library (see MapIcon). */
+  iconId?: string;
   color: string;
   /** Top-left corner, in map-image pixels. */
   x: number;
   y: number;
   /** Width and height in grid squares. */
   size: number;
+}
+
+/** A reusable token picture the user uploaded. `src` is a small data URL. */
+export interface MapIcon {
+  id: string;
+  name: string;
+  src: string;
 }
 
 export interface BattleMap {
@@ -30,8 +39,11 @@ export interface BattleMap {
 
 interface MapStore {
   maps: BattleMap[];
+  icons: MapIcon[];
   activeMapId: string | null;
   addMap: (m: BattleMap) => void;
+  addIcon: (i: MapIcon) => void;
+  removeIcon: (id: string) => void;
   updateMap: (id: string, updates: Partial<BattleMap>) => void;
   deleteMap: (id: string) => void;
   setActiveMap: (id: string | null) => void;
@@ -44,10 +56,20 @@ export const useMapStore = create<MapStore>()(
   persist(
     (set) => ({
       maps: [],
+      icons: [],
       activeMapId: null,
       addMap: (m) => set((s) => ({ maps: [...s.maps, m], activeMapId: m.id })),
       updateMap: (id, updates) =>
         set((s) => ({ maps: s.maps.map((m) => (m.id === id ? { ...m, ...updates } : m)) })),
+      addIcon: (i) => set((s) => ({ icons: [...(s.icons ?? []), i] })),
+      removeIcon: (id) =>
+        set((s) => ({
+          icons: (s.icons ?? []).filter((i) => i.id !== id),
+          maps: s.maps.map((m) => ({
+            ...m,
+            tokens: m.tokens.map((t) => (t.iconId === id ? { ...t, iconId: undefined } : t)),
+          })),
+        })),
       deleteMap: (id) =>
         set((s) => {
           const maps = s.maps.filter((m) => m.id !== id);

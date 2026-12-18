@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useCharacterStore } from '../store/characterStore';
 import { useMapStore } from '../store/mapStore';
-import type { BattleMap, MapToken } from '../store/mapStore';
+import type { BattleMap, MapIcon, MapToken } from '../store/mapStore';
+import { resizeImageToDataUrl } from '../utils/image';
 import { deleteMapImage, loadMapImage, prepareMapImage, saveMapImage } from '../utils/mapImages';
 import MapCanvas from './maps/MapCanvas';
 import type { MapTool } from './maps/MapCanvas';
@@ -10,12 +11,16 @@ const TOKEN_COLOURS = ['#c8102e', '#2a8fa8', '#3f7d5a', '#d1a53c', '#7a3fa0', '#
 
 export default function MapsPage() {
   const maps = useMapStore((s) => s.maps);
+  const icons = useMapStore((s) => s.icons) ?? [];
   const activeMapId = useMapStore((s) => s.activeMapId);
-  const { addMap, updateMap, deleteMap, setActiveMap, addToken, updateToken, removeToken } = useMapStore.getState();
+  const { addMap, addIcon, removeIcon, updateMap, deleteMap, setActiveMap, addToken, updateToken, removeToken } = useMapStore.getState();
   const characters = useCharacterStore((s) => s.characters);
 
   const activeMap = maps.find((m) => m.id === activeMapId) ?? maps[0] ?? null;
   const fileRef = useRef<HTMLInputElement>(null);
+  const iconFileRef = useRef<HTMLInputElement>(null);
+  const [npcIconId, setNpcIconId] = useState('');
+  const [npcCount, setNpcCount] = useState(1);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,32 +71,52 @@ export default function MapsPage() {
   }, [selectedId, mapId]);
 
   const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []) as File[];
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
     setError('');
     setBusy(true);
-    try {
-      const { blob, width, height } = await prepareMapImage(file);
-      const id = crypto.randomUUID();
-      await saveMapImage(id, blob);
-      addMap({
-        id,
-        name: file.name.replace(/\.[^.]+$/, '') || 'New map',
-        width,
-        height,
-        gridSize: 70,
-        gridOffsetX: 0,
-        gridOffsetY: 0,
-        showGrid: true,
-        snap: true,
-        tokens: [],
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add that map.');
-    } finally {
-      setBusy(false);
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        const { blob, width, height } = await prepareMapImage(file);
+        const id = crypto.randomUUID();
+        await saveMapImage(id, blob);
+        addMap({
+          id,
+          name: file.name.replace(/\.[^.]+$/, '') || 'New map',
+          width,
+          height,
+          gridSize: 70,
+          gridOffsetX: 0,
+          gridOffsetY: 0,
+          showGrid: true,
+          snap: true,
+          tokens: [],
+        });
+      } catch {
+        failed.push(file.name);
+      }
     }
+    if (failed.length) setError(`Could not add: ${failed.join(', ')}`);
+    setBusy(false);
+  };
+
+  const onUploadIcons = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []) as File[];
+    e.target.value = '';
+    if (files.length === 0) return;
+    setError('');
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        const src = await resizeImageToDataUrl(file, 160, 0.9);
+        addIcon({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, '') || 'Icon', src });
+      } catch {
+        failed.push(file.name);
+      }
+    }
+    if (failed.length) setError(`Could not add icon: ${failed.join(', ')}`);
   };
 
   const onDeleteMap = async (m: BattleMap) => {
@@ -104,26 +129,36 @@ export default function MapsPage() {
     }
   };
 
-  const placeToken = (partial: Pick<MapToken, 'label' | 'color'> & { characterId?: string }) => {
+  const placeToken = (
+    partial: Pick<MapToken, 'label' | 'color'> & { characterId?: string; iconId?: string },
+    count = 1
+  ) => {
     if (!activeMap) return;
     const g = activeMap.gridSize;
-    const n = activeMap.tokens.length;
-    const cx = Math.round(activeMap.width / 2 / g) * g + (n % 6) * g;
-    const cy = Math.round(activeMap.height / 2 / g) * g + Math.floor(n / 6) * g;
-    const token: MapToken = {
-      id: crypto.randomUUID(),
-      ...partial,
-      x: Math.min(cx, Math.max(0, activeMap.width - g)),
-      y: Math.min(cy, Math.max(0, activeMap.height - g)),
-      size: 1,
-    };
-    addToken(activeMap.id, token);
-    setSelectedId(token.id);
+    let last = '';
+    for (let i = 0; i < count; i++) {
+      const n = activeMap.tokens.length + i;
+      const cx = Math.round(activeMap.width / 2 / g) * g + (n % 6) * g;
+      const cy = Math.round(activeMap.height / 2 / g) * g + Math.floor(n / 6) * g;
+      const token: MapToken = {
+        id: crypto.randomUUID(),
+        ...partial,
+        label: count > 1 ? `${partial.label} ${i + 1}` : partial.label,
+        x: Math.min(cx, Math.max(0, activeMap.width - g)),
+        y: Math.min(cy, Math.max(0, activeMap.height - g)),
+        size: 1,
+      };
+      addToken(activeMap.id, token);
+      last = token.id;
+    }
+    setSelectedId(last);
   };
 
   const selected = activeMap?.tokens.find((t) => t.id === selectedId) ?? null;
   const portraits: Record<string, string | undefined> = {};
   for (const c of characters) portraits[c.id] = c.portrait;
+  const iconSrc: Record<string, string | undefined> = {};
+  for (const i of icons) iconSrc[i.id] = i.src;
 
   const num = (v: string, fallback: number) => {
     const n = parseFloat(v);
@@ -134,30 +169,38 @@ export default function MapsPage() {
     <div className="space-y-4">
       <div className="bg-white rounded-lg shadow p-4 flex flex-wrap items-center gap-3">
         <h2 className="font-display text-2xl font-bold mr-auto">Battle Maps</h2>
-        {maps.length > 0 && (
-          <select
-            value={activeMap?.id ?? ''}
-            onChange={(e) => setActiveMap(e.target.value)}
-            className="border border-gray-300 rounded px-2 py-1.5"
-            aria-label="Choose a map"
-          >
-            {maps.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <input ref={fileRef} type="file" accept="image/*" onChange={onUpload} className="hidden" />
+        <input ref={fileRef} type="file" accept="image/*" multiple onChange={onUpload} className="hidden" />
+        <input ref={iconFileRef} type="file" accept="image/*" multiple onChange={onUploadIcons} className="hidden" />
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
           disabled={busy}
           className="px-4 py-2 bg-jade text-white rounded hover:bg-green-800 transition disabled:opacity-60"
         >
-          {busy ? 'Adding…' : '+ Upload Map'}
+          {busy ? 'Adding…' : '+ Upload Maps'}
         </button>
       </div>
+
+      {maps.length > 0 && (
+        <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Maps">
+          {maps.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={m.id === activeMap?.id}
+              onClick={() => setActiveMap(m.id)}
+              className={`px-4 py-2 rounded-t-lg text-sm font-semibold whitespace-nowrap border-b-2 transition ${
+                m.id === activeMap?.id
+                  ? 'bg-white border-ember text-ember shadow'
+                  : 'bg-white/60 border-transparent hover:bg-white'
+              }`}
+            >
+              {m.name || 'Untitled'}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-2">{error}</p>}
 
@@ -274,6 +317,50 @@ export default function MapsPage() {
             </section>
 
             <section className="bg-white rounded-lg shadow p-4 space-y-2">
+              <div className="flex items-center">
+                <h3 className="font-bold text-sm uppercase text-gray-500 mr-auto">Icon library</h3>
+                <button
+                  type="button"
+                  onClick={() => iconFileRef.current?.click()}
+                  className="text-xs px-2 py-1 rounded bg-jade text-white hover:bg-green-800"
+                >
+                  + Upload icons
+                </button>
+              </div>
+              {icons.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  Upload pictures (several at once is fine) to use as token icons for monsters, NPCs and items.
+                </p>
+              ) : (
+                <ul className="grid grid-cols-4 gap-2">
+                  {icons.map((i: MapIcon) => (
+                    <li key={i.id} className="relative group text-center">
+                      <button
+                        type="button"
+                        title={`Place "${i.name}" on the map`}
+                        onClick={() => placeToken({ label: i.name, color: '#16090b', iconId: i.id })}
+                        className="w-12 h-12 rounded-full bg-gray-200 bg-cover bg-center border-2 border-ink hover:border-gold"
+                        style={{ backgroundImage: `url("${i.src}")` }}
+                      />
+                      <div className="text-[10px] truncate">{i.name}</div>
+                      <button
+                        type="button"
+                        aria-label={`Delete icon ${i.name}`}
+                        onClick={() => {
+                          if (confirm(`Delete the icon "${i.name}"? Tokens using it fall back to a letter.`)) removeIcon(i.id);
+                        }}
+                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] leading-4 hidden group-hover:block"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {icons.length > 0 && <p className="text-xs text-gray-500">Click an icon to place a copy. Click again for more.</p>}
+            </section>
+
+            <section className="bg-white rounded-lg shadow p-4 space-y-2">
               <h3 className="font-bold text-sm uppercase text-gray-500">Monster / NPC token</h3>
               <input
                 value={npcName}
@@ -281,6 +368,35 @@ export default function MapsPage() {
                 placeholder="Name (e.g. Goblin 1)"
                 className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
               />
+              <div className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-1">
+                  Icon
+                  <select
+                    value={npcIconId}
+                    onChange={(e) => setNpcIconId(e.target.value)}
+                    className="border border-gray-300 rounded px-1 py-1 max-w-[120px]"
+                  >
+                    <option value="">Letter</option>
+                    {icons.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  ×
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={npcCount}
+                    onChange={(e) => setNpcCount(Math.min(20, Math.max(1, Math.floor(num(e.target.value, 1)))))}
+                    className="w-14 border border-gray-300 rounded px-1 py-1"
+                    aria-label="How many tokens"
+                  />
+                </label>
+              </div>
               <div className="flex flex-wrap gap-1">
                 {TOKEN_COLOURS.map((c) => (
                   <button
@@ -296,7 +412,14 @@ export default function MapsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  placeToken({ label: npcName.trim() || 'Monster', color: npcColour });
+                  placeToken(
+                    {
+                      label: npcName.trim() || icons.find((i) => i.id === npcIconId)?.name || 'Monster',
+                      color: npcColour,
+                      iconId: npcIconId || undefined,
+                    },
+                    npcCount
+                  );
                   setNpcName('');
                 }}
                 className="px-3 py-1.5 text-sm bg-ember text-white rounded hover:bg-red-700"
@@ -314,6 +437,23 @@ export default function MapsPage() {
                   className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
                   aria-label="Token name"
                 />
+                {!selected.characterId && (
+                  <label className="flex items-center gap-2 text-sm">
+                    Icon
+                    <select
+                      value={selected.iconId ?? ''}
+                      onChange={(e) => updateToken(activeMap.id, selected.id, { iconId: e.target.value || undefined })}
+                      className="border border-gray-300 rounded px-2 py-1"
+                    >
+                      <option value="">Letter</option>
+                      {icons.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="flex items-center gap-2 text-sm">
                   Size
                   <select
@@ -398,6 +538,7 @@ export default function MapsPage() {
                 map={activeMap}
                 imageUrl={imageUrl}
                 portraits={portraits}
+                icons={iconSrc}
                 selectedId={selectedId}
                 tool={tool}
                 onSelect={setSelectedId}

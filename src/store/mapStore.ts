@@ -43,6 +43,7 @@ interface MapStore {
   activeMapId: string | null;
   addMap: (m: BattleMap) => void;
   addIcon: (i: MapIcon) => void;
+  updateIcon: (id: string, updates: Partial<MapIcon>) => void;
   removeIcon: (id: string) => void;
   updateMap: (id: string, updates: Partial<BattleMap>) => void;
   deleteMap: (id: string) => void;
@@ -62,6 +63,8 @@ export const useMapStore = create<MapStore>()(
       updateMap: (id, updates) =>
         set((s) => ({ maps: s.maps.map((m) => (m.id === id ? { ...m, ...updates } : m)) })),
       addIcon: (i) => set((s) => ({ icons: [...(s.icons ?? []), i] })),
+      updateIcon: (id, updates) =>
+        set((s) => ({ icons: (s.icons ?? []).map((i) => (i.id === id ? { ...i, ...updates } : i)) })),
       removeIcon: (id) =>
         set((s) => ({
           icons: (s.icons ?? []).filter((i) => i.id !== id),

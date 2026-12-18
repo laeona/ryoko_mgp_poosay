@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useCharacterStore } from '../store/characterStore';
 import { useMapStore } from '../store/mapStore';
 import type { BattleMap, MapIcon, MapToken } from '../store/mapStore';
-import { resizeImageToDataUrl } from '../utils/image';
 import { deleteMapImage, loadMapImage, prepareMapImage, saveMapImage } from '../utils/mapImages';
+import PortraitCropper from './sheet/PortraitCropper';
 import MapCanvas from './maps/MapCanvas';
 import type { MapTool } from './maps/MapCanvas';
 
@@ -13,7 +13,7 @@ export default function MapsPage() {
   const maps = useMapStore((s) => s.maps);
   const icons = useMapStore((s) => s.icons) ?? [];
   const activeMapId = useMapStore((s) => s.activeMapId);
-  const { addMap, addIcon, removeIcon, updateMap, deleteMap, setActiveMap, addToken, updateToken, removeToken } = useMapStore.getState();
+  const { addMap, addIcon, updateIcon, removeIcon, updateMap, deleteMap, setActiveMap, addToken, updateToken, removeToken } = useMapStore.getState();
   const characters = useCharacterStore((s) => s.characters);
 
   const activeMap = maps.find((m) => m.id === activeMapId) ?? maps[0] ?? null;
@@ -22,6 +22,9 @@ export default function MapsPage() {
   const [npcIconId, setNpcIconId] = useState('');
   const [npcCount, setNpcCount] = useState(1);
   const [full, setFull] = useState(false);
+  // Icon pictures waiting to be cropped, or an existing icon being re-cropped
+  const [iconQueue, setIconQueue] = useState<File[]>([]);
+  const [editIcon, setEditIcon] = useState<{ id: string; file: File } | null>(null);
   const stageRef = useRef<HTMLElement>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -129,21 +132,21 @@ export default function MapsPage() {
     setBusy(false);
   };
 
-  const onUploadIcons = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []) as File[];
+  const onUploadIcons = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = (Array.from(e.target.files ?? []) as File[]).filter((f) => f.type.startsWith('image/'));
     e.target.value = '';
     if (files.length === 0) return;
     setError('');
-    const failed: string[] = [];
-    for (const file of files) {
-      try {
-        const src = await resizeImageToDataUrl(file, 160, 0.9);
-        addIcon({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, '') || 'Icon', src });
-      } catch {
-        failed.push(file.name);
-      }
+    setIconQueue((q) => [...q, ...files]);
+  };
+
+  const onEditIcon = async (i: MapIcon) => {
+    try {
+      const blob = await (await fetch(i.src)).blob();
+      setEditIcon({ id: i.id, file: new File([blob], `${i.name}.jpg`, { type: blob.type || 'image/jpeg' }) });
+    } catch {
+      setError('Could not open that icon for editing.');
     }
-    if (failed.length) setError(`Could not add icon: ${failed.join(', ')}`);
   };
 
   const onDeleteMap = async (m: BattleMap) => {
@@ -207,6 +210,29 @@ export default function MapsPage() {
           {busy ? 'Adding…' : '+ Upload Maps'}
         </button>
       </div>
+
+      {iconQueue.length > 0 && (
+        <PortraitCropper
+          key={`${iconQueue[0].name}-${iconQueue.length}`}
+          file={iconQueue[0]}
+          onCancel={() => setIconQueue((q) => q.slice(1))}
+          onSave={(src) => {
+            const f = iconQueue[0];
+            addIcon({ id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, '') || 'Icon', src });
+            setIconQueue((q) => q.slice(1));
+          }}
+        />
+      )}
+      {editIcon && (
+        <PortraitCropper
+          file={editIcon.file}
+          onCancel={() => setEditIcon(null)}
+          onSave={(src) => {
+            updateIcon(editIcon.id, { src });
+            setEditIcon(null);
+          }}
+        />
+      )}
 
       {maps.length > 0 && (
         <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Maps">
@@ -328,14 +354,29 @@ export default function MapsPage() {
                           {!c.portrait && (c.name.trim()[0] ?? '?').toUpperCase()}
                         </span>
                         <span className="flex-1 truncate text-sm">{c.name}</span>
-                        <button
-                          type="button"
-                          disabled={placed}
-                          onClick={() => placeToken({ label: c.name, color: '#d1a53c', characterId: c.id })}
-                          className="text-xs px-2 py-1 rounded bg-jade text-white hover:bg-green-800 disabled:bg-gray-300 disabled:text-gray-500"
-                        >
-                          {placed ? 'On map' : 'Add'}
-                        </button>
+                        {placed ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const t = activeMap.tokens.find((x) => x.characterId === c.id);
+                              if (t) {
+                                removeToken(activeMap.id, t.id);
+                                if (selectedId === t.id) setSelectedId(null);
+                              }
+                            }}
+                            className="text-xs px-2 py-1 rounded bg-red-100 text-red-700 hover:bg-red-200"
+                          >
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => placeToken({ label: c.name, color: '#d1a53c', characterId: c.id })}
+                            className="text-xs px-2 py-1 rounded bg-jade text-white hover:bg-green-800"
+                          >
+                            Add
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -376,9 +417,18 @@ export default function MapsPage() {
                         onClick={() => {
                           if (confirm(`Delete the icon "${i.name}"? Tokens using it fall back to a letter.`)) removeIcon(i.id);
                         }}
-                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] leading-4 hidden group-hover:block"
+                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] leading-4 hidden group-hover:block group-focus-within:block"
                       >
                         ×
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Adjust icon ${i.name}`}
+                        title="Zoom / adjust"
+                        onClick={() => onEditIcon(i)}
+                        className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-ink text-white text-[10px] leading-4 hidden group-hover:block group-focus-within:block"
+                      >
+                        ✎
                       </button>
                     </li>
                   ))}
@@ -579,6 +629,10 @@ export default function MapsPage() {
                 selectedId={selectedId}
                 tool={tool}
                 onSelect={setSelectedId}
+                onRemoveToken={(id) => {
+                  removeToken(activeMap.id, id);
+                  if (selectedId === id) setSelectedId(null);
+                }}
                 onMoveToken={(id, x, y) => updateToken(activeMap.id, id, { x, y })}
               />
             </div>

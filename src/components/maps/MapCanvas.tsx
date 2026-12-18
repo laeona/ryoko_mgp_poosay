@@ -9,6 +9,7 @@ interface Props {
   /** Portrait data URLs by character id */
   portraits: Record<string, string | undefined>;
   icons: Record<string, string | undefined>;
+  onRemoveToken: (id: string) => void;
   selectedId: string | null;
   tool: MapTool;
   onSelect: (id: string | null) => void;
@@ -23,8 +24,9 @@ interface View {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-export default function MapCanvas({ map, imageUrl, portraits, icons, selectedId, tool, onSelect, onMoveToken }: Props) {
+export default function MapCanvas({ map, imageUrl, portraits, icons, onRemoveToken, selectedId, tool, onSelect, onMoveToken }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const viewRef = useRef(view);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -230,6 +232,8 @@ export default function MapCanvas({ map, imageUrl, portraits, icons, selectedId,
               onPointerMove={onTokenMove}
               onPointerUp={() => onTokenUp(t.size)}
               onPointerCancel={() => onTokenUp(t.size)}
+              onPointerEnter={() => setHoverId(t.id)}
+              onPointerLeave={() => setHoverId((h) => (h === t.id ? null : h))}
               style={{
                 position: 'absolute',
                 left: x,
@@ -256,6 +260,37 @@ export default function MapCanvas({ map, imageUrl, portraits, icons, selectedId,
               title={t.label}
             >
               {!portrait && (t.label.trim()[0] ?? '?').toUpperCase()}
+              {(hoverId === t.id || selected) && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${t.label}`}
+                  title="Remove token"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemoveToken(t.id);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: -6,
+                    right: -6,
+                    width: 20,
+                    height: 20,
+                    borderRadius: '50%',
+                    background: '#c8102e',
+                    color: '#fff',
+                    border: '2px solid #fff',
+                    fontSize: 12,
+                    lineHeight: '14px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    padding: 0,
+                    textShadow: 'none',
+                  }}
+                >
+                  ×
+                </button>
+              )}
               <span
                 style={{
                   position: 'absolute',
